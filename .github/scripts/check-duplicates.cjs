@@ -4,7 +4,6 @@ module.exports = async ({ github, context }) => {
   const repo = context.repo.repo;
   const title = issue.title;
 
-  // Clean special characters but keep the natural phrasing
   const cleanTitle = title
     .replace(/[^\w\s]/gi, ' ')
     .replace(/\s+/g, ' ')
@@ -17,27 +16,30 @@ module.exports = async ({ github, context }) => {
     return;
   }
 
-  const query = `repo:${owner}/${repo} in:title ${cleanTitle} -number:${issue.number}`;
+  const query = `repo:${owner}/${repo} is:issue ${cleanTitle}`;
   console.log(`Searching with hybrid query: "${query}"`);
 
   try {
-    const response = await github.rest.search.issuesAndPullRequests({
+    const response = await github.request('GET /search/issues', {
       q: query,
       search_type: 'hybrid',
-      per_page: 5
+      per_page: 6
     });
 
-    const items = response.data.items;
+    console.log(`Executed search type: ${response.data.search_type || 'lexical'}`);
 
-    if (items && items.length > 0) {
-      let commentBody = `### 🔍 Potential Duplicate Issues or PRs Found\n\n`;
+    const items = (response.data.items || [])
+      .filter(item => item.number !== issue.number)
+      .slice(0, 5);
+
+    if (items.length > 0) {
+      let commentBody = `### 🔍 Potential Duplicate Issues Found\n\n`;
       commentBody += `Hello @${issue.user.login},\n\n`;
-      commentBody += `We found some existing issues or Pull Requests that might cover a similar topic. Please review them to see if they already address your concern:\n\n`;
+      commentBody += `We found some existing issues that might cover a similar topic. Please review them to see if they already address your concern:\n\n`;
 
       for (const item of items) {
-        const type = item.pull_request ? 'Pull Request' : 'Issue';
         const state = item.state === 'open' ? '🟢 Open' : '🔴 Closed';
-        commentBody += `- [${type} #${item.number}](${item.html_url}) - *${item.title}* (${state})\n`;
+        commentBody += `- [Issue #${item.number}](${item.html_url}) - *${item.title}* (${state})\n`;
       }
 
       commentBody += `\n---\n`;
